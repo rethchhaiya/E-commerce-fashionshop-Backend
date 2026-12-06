@@ -48,8 +48,8 @@ public class ProductVariantService {
         variant.setVariantName(request.getVariantName());
         variant.setPrice(request.getPrice());
         variant.setCost(request.getCost());
-        variant.setStockQuantity(request.getStockQuantity());
-        variant.setIsActive(request.getIsActive());
+        variant.setStockQuantity(request.getStockQuantity() == null ? 0 : request.getStockQuantity());
+        variant.setIsActive(request.getIsActive() == null ? true : request.getIsActive());
         variant.setCreatedAt(LocalDateTime.now());
 
         ProductVariant saved = productVariantRepository.save(variant);
@@ -69,14 +69,19 @@ public class ProductVariantService {
     public AdminProductVariantResponse update(Long id, ProductVariantRequest request){
         requireAdmin();
         ProductVariant productVariant = getEntity(id);
+        validateUpdate(request, id);
         
         productVariant.setProductId(request.getProductId());
         productVariant.setSku(request.getSku());
         productVariant.setVariantName(request.getVariantName());
         productVariant.setPrice(request.getPrice());
         productVariant.setCost(request.getCost());
-        productVariant.setStockQuantity(request.getStockQuantity());
-        productVariant.setIsActive(request.getIsActive());
+        if(request.getStockQuantity() != null){
+            productVariant.setStockQuantity(request.getStockQuantity());
+        }
+        if(request.getIsActive() != null){
+            productVariant.setIsActive(request.getIsActive());
+        }
 
         ProductVariant saved = productVariantRepository.save(productVariant);
         return productVariantMapper.toAdminResponse(saved);
@@ -100,6 +105,15 @@ public class ProductVariantService {
 
     private void validate(ProductVariantRequest request){
         if(productVariantRepository.existsBySku(request.getSku())){
+            throw new DuplicateSkuException("SKU already exists");
+        }
+        if(!productRepository.existsById(request.getProductId())){
+            throw new ResourceNotFoundException("Product-variants not found with id: " + request.getProductId());
+        }
+    }
+
+    private void validateUpdate(ProductVariantRequest request, Long id){
+        if(productVariantRepository.existsBySkuAndIdNot(request.getSku(), id)){
             throw new DuplicateSkuException("SKU already exists");
         }
         if(!productRepository.existsById(request.getProductId())){

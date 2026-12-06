@@ -17,6 +17,8 @@ import jakarta.persistence.LockModeType;
 public interface ProductVariantRepository extends JpaRepository<ProductVariant, Long>{
     boolean existsBySku(String sku);
 
+    boolean existsBySkuAndIdNot(String sku, Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select variant from ProductVariant variant where variant.id = :id")
     Optional<ProductVariant> findByIdForUpdate(@Param("id") Long id);

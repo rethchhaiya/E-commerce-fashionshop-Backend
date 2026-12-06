@@ -168,8 +168,6 @@ All errors (business, validation, security, and unexpected) use this shape:
 | 409 | Conflict | A database constraint was violated (for example a unique key or a required value). The response does not expose SQL or constraint details |
 | 500 | Internal server error | An unexpected server error. The response never includes exception messages or stack traces |
 
-> **Note:** Until audit finding M-1 (nullable product fields) is fixed, a missing required product field is also reported as `409 Conflict` because the database rejects the `NOT NULL` insert.
-
 ---
 
 ## Customers
@@ -799,8 +797,8 @@ Error: `404` with message `Product not found with id: 999`.
 | variantName | string | yes | `"Black / Medium"` | Max 255 characters |
 | price | number | yes | `19.99` | At least `0`. Up to 8 integer digits and 2 decimals |
 | cost | number | yes | `9.50` | At least `0`. Up to 8 integer digits and 2 decimals |
-| stockQuantity | integer | yes | `25` | At least `0`. No default is applied, so always send it |
-| isActive | boolean | yes | `true` | No default is applied, so always send it |
+| stockQuantity | integer | no | `25` | At least `0`. Defaults to `0` on create; omit on update to keep the existing value |
+| isActive | boolean | no | `true` | Defaults to `true` on create; omit on update to keep the existing value |
 
 ### Product variant response fields (public GETs)
 
@@ -852,7 +850,7 @@ Response:
 Errors:
 - `404` with message `Product-variants not found with id: 999` when `productId` does not exist
 - `409` with message `SKU already exists`
-- `400` (Spring default) for missing or invalid fields
+- `400` with the project error shape for missing or invalid fields (for example `stockQuantity` below `0`)
 
 ### GET /api/product-variants
 
@@ -883,7 +881,7 @@ Error: `404` with message `Product-variants not found with id: 999`.
 
 ### PUT /api/product-variants/{id}
 
-Updates all fields of a variant. Requires authentication; any `USER` or `ADMIN` can call it. Send the same body as POST. Returns `200 OK` with the updated variant. `createdAt` never changes.
+Updates a variant. Requires authentication; any `USER` or `ADMIN` can call it. Send the same body as POST. Returns `200 OK` with the updated variant. `createdAt` never changes. Omitted `stockQuantity` and `isActive` keep their existing values; all other fields are required.
 
 Example: `PUT /api/product-variants/1`
 
@@ -900,10 +898,9 @@ Example: `PUT /api/product-variants/1`
 ```
 
 Errors:
-- `404` with message `Product-variants not found with id: 999` when the variant does not exist
-- `400` (Spring default) for missing or invalid fields
-
-Note: unlike POST, PUT does not check SKU uniqueness or that `productId` exists. A duplicate SKU or unknown product reaches the database and fails with a server error (`500`).
+- `404` with message `Product-variants not found with id: 999` when the variant or the new `productId` does not exist
+- `409` with message `SKU already exists` when another variant already uses the SKU
+- `400` with the project error shape for missing or invalid fields (for example `stockQuantity` below `0`)
 
 ### DELETE /api/product-variants/{id}
 

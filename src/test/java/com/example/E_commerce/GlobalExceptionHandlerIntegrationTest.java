@@ -5,13 +5,13 @@ import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -33,8 +33,13 @@ import com.example.E_commerce.models.ProductVariant;
 import com.example.E_commerce.models.Role;
 import com.example.E_commerce.repository.CategoryRepository;
 import com.example.E_commerce.repository.CustomerRepository;
+import com.example.E_commerce.repository.InventoryTransactionRepository;
+import com.example.E_commerce.repository.OrderRepository;
+import com.example.E_commerce.repository.PaymentRepository;
 import com.example.E_commerce.repository.ProductRepository;
 import com.example.E_commerce.repository.ProductVariantRepository;
+import com.example.E_commerce.repository.ShipmentRepository;
+import com.jayway.jsonpath.JsonPath;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -62,6 +67,18 @@ class GlobalExceptionHandlerIntegrationTest {
     private ProductVariantRepository productVariantRepository;
 
     @Autowired
+    private OrderRepository orderRepository;
+
+    @Autowired
+    private InventoryTransactionRepository inventoryTransactionRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
+
+    @Autowired
+    private ShipmentRepository shipmentRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     private Customer user;
@@ -70,6 +87,7 @@ class GlobalExceptionHandlerIntegrationTest {
     private Product product;
     private ProductVariant variantA;
     private ProductVariant variantB;
+    private final List<Long> orderIds = new ArrayList<>();
 
     @BeforeEach
     void setUp(){
@@ -96,6 +114,15 @@ class GlobalExceptionHandlerIntegrationTest {
 
     @AfterEach
     void cleanUp(){
+        for(Long orderId : orderIds){
+            inventoryTransactionRepository.deleteAll(
+                inventoryTransactionRepository.findByOrderIdOrderByCreatedAtDesc(orderId));
+            shipmentRepository.deleteAll(shipmentRepository.findByOrder_Id(orderId));
+            paymentRepository.deleteAll(paymentRepository.findByOrder_Id(orderId));
+            orderRepository.findById(orderId).ifPresent(orderRepository::delete);
+        }
+        orderIds.clear();
+
         productVariantRepository.deleteById(variantA.getId());
         productVariantRepository.deleteById(variantB.getId());
         productRepository.deleteById(product.getId());
@@ -138,11 +165,11 @@ class GlobalExceptionHandlerIntegrationTest {
     }
 
     @Test
-    void duplicateSkuConstraintViolationReturns409WithoutLeakingDetails() throws Exception {
-        MvcResult result = mockMvc.perform(put("/api/product-variants/" + variantA.getId())
-                .with(SecurityMockMvcRequestPostProcessors.user(admin.getEmail()).roles("ADMIN"))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(variantJson(product.getId(), variantB.getSku())))
+    void foreignKeyConstraintViolationReturns409WithoutLeakingDetails() throws Exception {
+        Long orderId = createOrderWithVariant(variantA);
+
+        MvcResult result = mockMvc.perform(delete("/api/product-variants/" + variantA.getId())
+                .with(SecurityMockMvcRequestPostProcessors.user(admin.getEmail()).roles("ADMIN")))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.status").value(409))
             .andExpect(jsonPath("$.error").value("Conflict"))
@@ -155,10 +182,11 @@ class GlobalExceptionHandlerIntegrationTest {
             .doesNotContain("violates")
             .doesNotContain("sql")
             .doesNotContain("product_variants")
+            .doesNotContain("order_items")
             .doesNotContain("uq_");
 
-        assertThat(productVariantRepository.findById(variantA.getId()).orElseThrow().getSku())
-            .isEqualTo(variantA.getSku());
+        assertThat(orderRepository.findById(orderId)).isPresent();
+        assertThat(productVariantRepository.findById(variantA.getId())).isPresent();
     }
 
     @Test
@@ -211,16 +239,25 @@ class GlobalExceptionHandlerIntegrationTest {
             .andExpect(jsonPath("$.error").value("Method not allowed"));
     }
 
-    private String variantJson(Long productId, String sku){
-        return "{" +
-            "\"productId\":" + productId + "," +
-            "\"sku\":\"" + sku + "\"," +
-            "\"variantName\":\"Handler Test Variant\"," +
-            "\"price\":19.99," +
-            "\"cost\":9.50," +
-            "\"stockQuantity\":10," +
-            "\"isActive\":true" +
-        "}";
+    private Long createOrderWithVariant(ProductVariant variant) throws Exception {
+        MvcResult created = mockMvc.perform(post("/api/order")
+                .with(SecurityMockMvcRequestPostProcessors.user(user.getEmail()).roles("USER"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{" +
+                    "\"customerId\":" + user.getId() + "," +
+                    "\"shippingRecipientName\":\"Recipient\"," +
+                    "\"shippingPhone\":\"012345678\"," +
+                    "\"shippingAddressLine\":\"Street 1\"," +
+                    "\"shippingCity\":\"Phnom Penh\"," +
+                    "\"shippingProvince\":\"Phnom Penh\"," +
+                    "\"items\":[{\"variantId\":" + variant.getId() + ",\"quantity\":1}]" +
+                "}"))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        Number orderId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+        orderIds.add(orderId.longValue());
+        return orderId.longValue();
     }
 
     private Customer createCustomer(String email, Role role){
