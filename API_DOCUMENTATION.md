@@ -145,7 +145,7 @@ UPDATE customers SET role = 'ADMIN' WHERE email = 'admin@example.com';
 
 ## Error format
 
-All business errors use this shape:
+All errors (business, validation, security, and unexpected) use this shape:
 
 ```json
 {
@@ -163,7 +163,12 @@ All business errors use this shape:
 | 404 | Not found | Customer, category, product, product variant, address, order, order item, cart, cart item, payment, shipment, review, parent category, or a variant's product not found; also returned when a USER requests another customer's profile, address, order, cart, payment, or shipment |
 | 409 | Duplicate | Email, slug, product name, or SKU already used; a variant is listed twice in an order or already exists in a cart; a customer has already reviewed the product |
 | 409 | Conflict | Category cannot be deleted because it still has products; insufficient stock for an order, paid payment, or adjustment; cart already converted to an order |
-| 400 | (Spring default) | Missing or invalid request fields |
+| 400 | Bad request | Missing or invalid request fields; malformed or unreadable JSON; invalid path/query parameter type. `message` lists the offending fields |
+| 405 | Method not allowed | The HTTP method is not supported for the endpoint. The `Allow` header lists the supported methods |
+| 409 | Conflict | A database constraint was violated (for example a unique key or a required value). The response does not expose SQL or constraint details |
+| 500 | Internal server error | An unexpected server error. The response never includes exception messages or stack traces |
+
+> **Note:** Until audit finding M-1 (nullable product fields) is fixed, a missing required product field is also reported as `409 Conflict` because the database rejects the `NOT NULL` insert.
 
 ---
 
