@@ -878,7 +878,7 @@ class SecurityIntegrationTest {
 
         assertThat(productVariantRepository.findById(variant.getId()).orElseThrow().getStockQuantity()).isEqualTo(99);
 
-        Long secondPaymentId = insertPendingPayment(orderId, "19.99");
+        Long secondPaymentId = insertPayment(orderId, "19.99", PaymentStatus.failed);
 
         mockMvc.perform(patch("/api/payment/" + secondPaymentId + "/status")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -888,7 +888,7 @@ class SecurityIntegrationTest {
 
         assertThat(productVariantRepository.findById(variant.getId()).orElseThrow().getStockQuantity()).isEqualTo(99);
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo(OrderStatus.paid);
-        assertThat(paymentRepository.findById(secondPaymentId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.pending);
+        assertThat(paymentRepository.findById(secondPaymentId).orElseThrow().getStatus()).isEqualTo(PaymentStatus.failed);
     }
 
     @Test
@@ -1284,12 +1284,17 @@ class SecurityIntegrationTest {
     }
 
     private Long insertPendingPayment(Long orderId, String amount){
+        return insertPayment(orderId, amount, PaymentStatus.pending);
+    }
+
+    private Long insertPayment(Long orderId, String amount, PaymentStatus status){
+        paymentRepository.flush();
         var order = orderRepository.findById(orderId).orElseThrow();
         Payment payment = new Payment();
         payment.setOrder(order);
         payment.setMethod(PaymentMethod.card);
         payment.setAmount(new BigDecimal(amount));
-        payment.setStatus(PaymentStatus.pending);
+        payment.setStatus(status);
         return paymentRepository.saveAndFlush(payment).getId();
     }
 

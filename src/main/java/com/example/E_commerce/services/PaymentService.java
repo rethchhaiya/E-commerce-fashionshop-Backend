@@ -32,6 +32,9 @@ import com.example.E_commerce.security.CurrentUserService;
 @Service
 public class PaymentService {
 
+    private static final List<PaymentStatus> ACTIVE_PAYMENT_STATUSES =
+        List.of(PaymentStatus.pending, PaymentStatus.paid);
+
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -53,6 +56,7 @@ public class PaymentService {
         Order order = getAccessibleOrder(request.getOrderId());
         requirePendingOrder(order, "Payments can only be created for pending orders");
         validateAmount(order, request.getAmount());
+        requireNoActivePayment(order.getId());
 
         Payment payment = new Payment();
         payment.setOrder(order);
@@ -140,6 +144,12 @@ public class PaymentService {
             throw new InvalidPaymentStatusException("Cannot change payment status from " + current + " to " + next);
         }
 
+        if(next == PaymentStatus.paid && current == PaymentStatus.failed
+            && paymentRepository.existsByOrder_IdAndStatusInAndIdNot(
+                order.getId(), ACTIVE_PAYMENT_STATUSES, payment.getId())){
+            throw new InvalidOrderStateException("This order already has an active payment");
+        }
+
         if(next == PaymentStatus.paid && current != PaymentStatus.paid){
             validateAmount(order, payment.getAmount());
             applyStockOnPaid(order, createdBy);
@@ -159,6 +169,12 @@ public class PaymentService {
         Payment saved = paymentRepository.save(payment);
 
         return paymentMapper.toResponse(saved);
+    }
+
+    public void requireNoActivePayment(Long orderId){
+        if(paymentRepository.existsByOrder_IdAndStatusIn(orderId, ACTIVE_PAYMENT_STATUSES)){
+            throw new InvalidOrderStateException("This order already has an active payment");
+        }
     }
 
     public Order requireAccessibleOrder(Long orderId){

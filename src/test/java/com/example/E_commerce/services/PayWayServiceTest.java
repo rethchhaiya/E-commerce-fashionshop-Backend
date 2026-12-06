@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -26,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.example.E_commerce.dto.responses.PayWayQrResponse;
 import com.example.E_commerce.dto.responses.PaymentResponse;
 import com.example.E_commerce.exception.InvalidOrderRequestException;
+import com.example.E_commerce.exception.InvalidOrderStateException;
 import com.example.E_commerce.exception.InvalidPaymentAmountException;
 import com.example.E_commerce.mappers.PaymentMapper;
 import com.example.E_commerce.models.Customer;
@@ -294,6 +296,52 @@ class PayWayServiceTest {
             .isInstanceOf(InvalidOrderRequestException.class)
             .hasMessageContaining("not payable");
 
+        verify(client, never()).generateQr(any());
+    }
+
+    @Test
+    void createCheckoutReusesPendingPaywayPayment(){
+        when(paymentService.requireAccessibleOrder(1L)).thenReturn(order);
+        when(paymentRepository.findByOrder_IdAndMethodAndStatusOrderByIdDesc(
+            eq(1L), eq(PaymentMethod.payway), eq(PaymentStatus.pending))).thenReturn(List.of(payment));
+        when(client.buildCheckoutForm(any(), any(), any(), any())).thenReturn(Map.of());
+
+        var response = payWayService.createCheckout(1L);
+
+        assertThat(response.getPaymentId()).isEqualTo(10L);
+        verify(paymentRepository, never()).save(any(Payment.class));
+        verify(paymentService, never()).requireNoActivePayment(any());
+    }
+
+    @Test
+    void createCheckoutRejectsWhenAnotherActivePaymentExists(){
+        when(paymentService.requireAccessibleOrder(1L)).thenReturn(order);
+        when(paymentRepository.findByOrder_IdAndMethodAndStatusOrderByIdDesc(
+            eq(1L), eq(PaymentMethod.payway), eq(PaymentStatus.pending))).thenReturn(List.of());
+        doThrow(new InvalidOrderStateException("This order already has an active payment"))
+            .when(paymentService).requireNoActivePayment(1L);
+
+        assertThatThrownBy(() -> payWayService.createCheckout(1L))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("This order already has an active payment");
+
+        verify(paymentRepository, never()).save(any(Payment.class));
+        verify(client, never()).buildCheckoutForm(any(), any(), any(), any());
+    }
+
+    @Test
+    void createQrRejectsWhenActivePaymentIsNotReusableQr(){
+        when(paymentService.requireAccessibleOrder(1L)).thenReturn(order);
+        when(paymentRepository.findByOrder_IdAndMethodAndStatusOrderByIdDesc(
+            eq(1L), eq(PaymentMethod.payway), eq(PaymentStatus.pending))).thenReturn(List.of(payment));
+        doThrow(new InvalidOrderStateException("This order already has an active payment"))
+            .when(paymentService).requireNoActivePayment(1L);
+
+        assertThatThrownBy(() -> payWayService.createQr(1L))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("This order already has an active payment");
+
+        verify(paymentRepository, never()).save(any(Payment.class));
         verify(client, never()).generateQr(any());
     }
 

@@ -1,5 +1,6 @@
 package com.example.E_commerce.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,6 +21,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>{
     List<Payment> findByOrder_Id(Long orderId);
 
     boolean existsByOrder_Id(Long orderId);
+
+    boolean existsByOrder_IdAndStatusIn(Long orderId, Collection<PaymentStatus> statuses);
+
+    boolean existsByOrder_IdAndStatusInAndIdNot(Long orderId, Collection<PaymentStatus> statuses, Long id);
 
     @EntityGraph(attributePaths = "order")
     List<Payment> findByOrder_IdIn(List<Long> orderIds);

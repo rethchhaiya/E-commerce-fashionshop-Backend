@@ -23,6 +23,7 @@ import org.springframework.security.access.AccessDeniedException;
 import com.example.E_commerce.dto.requests.PaymentRequest;
 import com.example.E_commerce.dto.requests.PaymentStatusRequest;
 import com.example.E_commerce.dto.responses.PaymentResponse;
+import com.example.E_commerce.exception.InvalidOrderStateException;
 import com.example.E_commerce.exception.InvalidPaymentAmountException;
 import com.example.E_commerce.mappers.PaymentMapper;
 import com.example.E_commerce.models.Customer;
@@ -196,6 +197,53 @@ class PaymentServiceTest {
             .hasMessage("Order total must be greater than zero");
 
         verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void createRejectsWhenOrderAlreadyHasActivePayment(){
+        when(currentUserService.getCurrentCustomer()).thenReturn(customer);
+        when(currentUserService.isAdmin(customer)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(paymentRepository.existsByOrder_IdAndStatusIn(
+            1L, List.of(PaymentStatus.pending, PaymentStatus.paid))).thenReturn(true);
+
+        assertThatThrownBy(() -> paymentService.create(request("49.98")))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("This order already has an active payment");
+
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void applyStatusRejectsFailedToPaidWhenAnotherActivePaymentExists(){
+        Payment payment = pendingPayment("49.98");
+        payment.setStatus(PaymentStatus.failed);
+
+        when(paymentRepository.existsByOrder_IdAndStatusInAndIdNot(
+            1L, List.of(PaymentStatus.pending, PaymentStatus.paid), 10L)).thenReturn(true);
+
+        assertThatThrownBy(() -> paymentService.applyStatus(payment, order, PaymentStatus.paid, null, 1L))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("This order already has an active payment");
+
+        verify(paymentRepository, never()).save(any(Payment.class));
+        verifyNoInteractions(inventoryService, orderItemRepository);
+    }
+
+    @Test
+    void applyStatusAllowsFailedToPaidWhenNoOtherActivePayment(){
+        Payment payment = pendingPayment("49.98");
+        payment.setStatus(PaymentStatus.failed);
+
+        when(paymentRepository.existsByOrder_IdAndStatusInAndIdNot(
+            1L, List.of(PaymentStatus.pending, PaymentStatus.paid), 10L)).thenReturn(false);
+        when(orderItemRepository.findByOrderId(1L)).thenReturn(List.of(orderItem(5L, 2)));
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PaymentResponse response = paymentService.applyStatus(payment, order, PaymentStatus.paid, null, 1L);
+
+        assertThat(response.getStatus()).isEqualTo(PaymentStatus.paid);
+        verify(inventoryService).recordSale(5L, 2, 1L, 1L, null);
     }
 
     @Test

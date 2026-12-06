@@ -69,7 +69,10 @@ public class PayWayService {
             throw new InvalidOrderRequestException("Order is not payable in status: " + order.getStatus());
         }
 
-        Payment payment = findReusablePayment(orderId).orElseGet(() -> createPayment(order));
+        Payment payment = findReusablePayment(orderId).orElseGet(() -> {
+            paymentService.requireNoActivePayment(orderId);
+            return createPayment(order);
+        });
 
         if(payment.getAmount().compareTo(order.getTotal()) != 0){
             throw new InvalidPaymentAmountException(
@@ -111,6 +114,7 @@ public class PayWayService {
             return toQrResponse(existing);
         }
 
+        paymentService.requireNoActivePayment(orderId);
         Payment payment = createPayment(order);
         validateAmount(order, payment.getAmount());
 
