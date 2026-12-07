@@ -804,6 +804,97 @@ class SecurityIntegrationTest {
 
     @Test
     @WithMockUser(username = "user@test.local", roles = "USER")
+    void cannotUpdatePaidPayment() throws Exception {
+        ProductVariant variant = createVariant(100);
+        Long orderId = createOrderWithItem(variant.getId(), 1);
+        Long paymentId = createPayment(orderId, "19.99");
+
+        mockMvc.perform(patch("/api/payment/" + paymentId + "/status")
+                .with(SecurityMockMvcRequestPostProcessors.user("admin@test.local").roles("ADMIN"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"paid\"}"))
+            .andExpect(status().isOk());
+
+        Payment before = paymentRepository.findById(paymentId).orElseThrow();
+        Long orderBefore = before.getOrder().getId();
+        PaymentMethod methodBefore = before.getMethod();
+        java.math.BigDecimal amountBefore = before.getAmount();
+        String refBefore = before.getTransectionRef();
+
+        mockMvc.perform(put("/api/payment/" + paymentId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(paymentUpdateJson(orderId, "card", "1.00", "HACKED")))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.status").value(409))
+            .andExpect(jsonPath("$.error").value("Conflict"))
+            .andExpect(jsonPath("$.message").value("Only pending payments can be updated"));
+
+        Payment after = paymentRepository.findById(paymentId).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(PaymentStatus.paid);
+        assertThat(after.getOrder().getId()).isEqualTo(orderBefore);
+        assertThat(after.getMethod()).isEqualTo(methodBefore);
+        assertThat(after.getAmount()).isEqualByComparingTo(amountBefore);
+        assertThat(after.getTransectionRef()).isEqualTo(refBefore);
+    }
+
+    @Test
+    @WithMockUser(username = "user@test.local", roles = "USER")
+    void cannotUpdatePendingPayWayPayment() throws Exception {
+        ProductVariant variant = createVariant(100);
+        Long orderId = createOrderWithItem(variant.getId(), 1);
+
+        Payment payway = new Payment();
+        payway.setOrder(orderRepository.findById(orderId).orElseThrow());
+        payway.setMethod(PaymentMethod.payway);
+        payway.setAmount(new BigDecimal("19.99"));
+        payway.setStatus(PaymentStatus.pending);
+        payway.setPaywayTranId("PWTEST12345678901234");
+        payway.setTransectionRef("OLD-REF");
+        Long paymentId = paymentRepository.saveAndFlush(payway).getId();
+
+        mockMvc.perform(put("/api/payment/" + paymentId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(paymentUpdateJson(orderId, "card", "19.99", "NEW-REF")))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.status").value(409))
+            .andExpect(jsonPath("$.error").value("Conflict"))
+            .andExpect(jsonPath("$.message").value("PayWay payments cannot be updated"));
+
+        Payment after = paymentRepository.findById(paymentId).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(PaymentStatus.pending);
+        assertThat(after.getMethod()).isEqualTo(PaymentMethod.payway);
+        assertThat(after.getOrder().getId()).isEqualTo(orderId);
+        assertThat(after.getAmount()).isEqualByComparingTo("19.99");
+        assertThat(after.getTransectionRef()).isEqualTo("OLD-REF");
+        assertThat(after.getPaywayTranId()).isEqualTo("PWTEST12345678901234");
+    }
+
+    @Test
+    @WithMockUser(username = "user@test.local", roles = "USER")
+    void pendingNonPayWayPaymentCanStillBeUpdated() throws Exception {
+        ProductVariant variant = createVariant(100);
+        Long orderId = createOrderWithItem(variant.getId(), 1);
+        Long paymentId = createPayment(orderId, "19.99");
+
+        mockMvc.perform(put("/api/payment/" + paymentId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(paymentUpdateJson(orderId, "card", "19.99", "NEW-REF")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("pending"))
+            .andExpect(jsonPath("$.method").value("card"))
+            .andExpect(jsonPath("$.amount").value(19.99))
+            .andExpect(jsonPath("$.transectionRef").value("NEW-REF"));
+
+        Payment after = paymentRepository.findById(paymentId).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(PaymentStatus.pending);
+        assertThat(after.getMethod()).isEqualTo(PaymentMethod.card);
+        assertThat(after.getOrder().getId()).isEqualTo(orderId);
+        assertThat(after.getAmount()).isEqualByComparingTo("19.99");
+        assertThat(after.getTransectionRef()).isEqualTo("NEW-REF");
+    }
+
+    @Test
+    @WithMockUser(username = "user@test.local", roles = "USER")
     void refundedOrderCannotBePaidAgain() throws Exception {
         ProductVariant variant = createVariant(100);
         Long orderId = createOrderWithItem(variant.getId(), 1);
@@ -1378,6 +1469,15 @@ class SecurityIntegrationTest {
             "\"orderId\":" + orderId + "," +
             "\"method\":\"card\"," +
             "\"amount\":" + amount +
+        "}";
+    }
+
+    private String paymentUpdateJson(Long orderId, String method, String amount, String transectionRef){
+        return "{" +
+            "\"orderId\":" + orderId + "," +
+            "\"method\":\"" + method + "\"," +
+            "\"amount\":" + amount + "," +
+            "\"transectionRef\":\"" + transectionRef + "\"" +
         "}";
     }
 

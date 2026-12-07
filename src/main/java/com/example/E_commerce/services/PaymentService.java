@@ -23,6 +23,7 @@ import com.example.E_commerce.models.Order;
 import com.example.E_commerce.models.OrderItem;
 import com.example.E_commerce.models.OrderStatus;
 import com.example.E_commerce.models.Payment;
+import com.example.E_commerce.models.PaymentMethod;
 import com.example.E_commerce.models.PaymentStatus;
 import com.example.E_commerce.repository.OrderItemRepository;
 import com.example.E_commerce.repository.OrderRepository;
@@ -100,7 +101,31 @@ public class PaymentService {
     @Transactional
     public PaymentResponse update(Long id, PaymentRequest request){
         Payment payment = getAccessiblePayment(id);
+
+        if(payment.getStatus() != PaymentStatus.pending){
+            // TODO: add an admin-only adjustment/void workflow for non-pending payments instead of updating them.
+            throw new InvalidOrderStateException("Only pending payments can be updated");
+        }
+
+        if(payment.getMethod() == PaymentMethod.payway
+                || (payment.getPaywayTranId() != null && !payment.getPaywayTranId().isBlank())){
+            throw new InvalidOrderStateException("PayWay payments cannot be updated");
+        }
+        if(request.getMethod() == PaymentMethod.payway){
+            throw new InvalidOrderStateException("PayWay payments can only be created through the PayWay endpoints");
+        }
+
         Order order = getAccessibleOrder(request.getOrderId());
+        requirePendingOrder(order, "Payments can only be updated for pending orders");
+
+        boolean sameOrder = payment.getOrder().getId().equals(order.getId());
+        boolean hasOtherActivePayment = sameOrder
+            ? paymentRepository.existsByOrder_IdAndStatusInAndIdNot(order.getId(), ACTIVE_PAYMENT_STATUSES, payment.getId())
+            : paymentRepository.existsByOrder_IdAndStatusIn(order.getId(), ACTIVE_PAYMENT_STATUSES);
+        if(hasOtherActivePayment){
+            throw new InvalidOrderStateException("This order already has an active payment");
+        }
+
         validateAmount(order, request.getAmount());
 
         payment.setOrder(order);

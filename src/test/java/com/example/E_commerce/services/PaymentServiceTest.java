@@ -142,6 +142,215 @@ class PaymentServiceTest {
     }
 
     @Test
+    void updateRejectsWhenPaymentIsPaid(){
+        Payment payment = paidPayment("49.98");
+
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(currentUserService.getCurrentCustomer()).thenReturn(customer);
+        when(currentUserService.isAdmin(customer)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        PaymentRequest request = request("40.00");
+        request.setMethod(PaymentMethod.bank_transfer);
+
+        assertThatThrownBy(() -> paymentService.update(10L, request))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("Only pending payments can be updated");
+
+        assertThat(payment.getAmount()).isEqualByComparingTo("49.98");
+        assertThat(payment.getMethod()).isEqualTo(PaymentMethod.card);
+        assertThat(payment.getOrder().getId()).isEqualTo(1L);
+        assertThat(payment.getTransectionRef()).isEqualTo("REF-10");
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void updateRejectsWhenPaymentIsFailed(){
+        Payment payment = pendingPayment("49.98");
+        payment.setStatus(PaymentStatus.failed);
+        payment.setTransectionRef("REF-10");
+
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(currentUserService.getCurrentCustomer()).thenReturn(customer);
+        when(currentUserService.isAdmin(customer)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> paymentService.update(10L, request("49.98")))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("Only pending payments can be updated");
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.failed);
+        assertThat(payment.getAmount()).isEqualByComparingTo("49.98");
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void updateRejectsWhenPaymentIsRefunded(){
+        Payment payment = pendingPayment("49.98");
+        payment.setStatus(PaymentStatus.refunded);
+        payment.setTransectionRef("REF-10");
+
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(currentUserService.getCurrentCustomer()).thenReturn(customer);
+        when(currentUserService.isAdmin(customer)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> paymentService.update(10L, request("49.98")))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("Only pending payments can be updated");
+
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.refunded);
+        assertThat(payment.getAmount()).isEqualByComparingTo("49.98");
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void updateAllowsPendingPaymentWithinRules(){
+        Payment payment = pendingPayment("49.98");
+        payment.setTransectionRef("OLD");
+
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(currentUserService.getCurrentCustomer()).thenReturn(customer);
+        when(currentUserService.isAdmin(customer)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(paymentRepository.existsByOrder_IdAndStatusInAndIdNot(
+            1L, List.of(PaymentStatus.pending, PaymentStatus.paid), 10L)).thenReturn(false);
+        when(paymentRepository.save(any(Payment.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        PaymentRequest request = request("49.98");
+        request.setMethod(PaymentMethod.bank_transfer);
+        request.setTransectionRef("NEW-REF");
+
+        PaymentResponse response = paymentService.update(10L, request);
+
+        assertThat(response.getMethod()).isEqualTo(PaymentMethod.bank_transfer);
+        assertThat(response.getAmount()).isEqualByComparingTo("49.98");
+        assertThat(response.getTransectionRef()).isEqualTo("NEW-REF");
+        assertThat(response.getStatus()).isEqualTo(PaymentStatus.pending);
+        verify(paymentRepository).save(payment);
+    }
+
+    @Test
+    void updateRejectsPendingPaymentMovedToNonPendingOrder(){
+        Payment payment = pendingPayment("49.98");
+        Order shippedOrder = new Order();
+        shippedOrder.setId(2L);
+        shippedOrder.setCustomer(customer);
+        shippedOrder.setStatus(OrderStatus.shipped);
+        shippedOrder.setTotal(new BigDecimal("49.98"));
+
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(currentUserService.getCurrentCustomer()).thenReturn(customer);
+        when(currentUserService.isAdmin(customer)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findById(2L)).thenReturn(Optional.of(shippedOrder));
+
+        PaymentRequest request = request("49.98");
+        request.setOrderId(2L);
+
+        assertThatThrownBy(() -> paymentService.update(10L, request))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("Payments can only be updated for pending orders");
+
+        assertThat(payment.getOrder().getId()).isEqualTo(1L);
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void updateRejectsPendingPaymentMovedToOrderWithOtherActivePayment(){
+        Payment payment = pendingPayment("49.98");
+        Order otherOrder = new Order();
+        otherOrder.setId(2L);
+        otherOrder.setCustomer(customer);
+        otherOrder.setStatus(OrderStatus.pending);
+        otherOrder.setTotal(new BigDecimal("49.98"));
+
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(currentUserService.getCurrentCustomer()).thenReturn(customer);
+        when(currentUserService.isAdmin(customer)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.findById(2L)).thenReturn(Optional.of(otherOrder));
+        when(paymentRepository.existsByOrder_IdAndStatusIn(
+            2L, List.of(PaymentStatus.pending, PaymentStatus.paid))).thenReturn(true);
+
+        PaymentRequest request = request("49.98");
+        request.setOrderId(2L);
+
+        // V20 partial unique index is a backstop; service-level check gives this explicit 409.
+        assertThatThrownBy(() -> paymentService.update(10L, request))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("This order already has an active payment");
+
+        assertThat(payment.getOrder().getId()).isEqualTo(1L);
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void updateRejectsPendingPayWayPayment(){
+        Payment payment = pendingPayment("49.98");
+        payment.setMethod(PaymentMethod.payway);
+        payment.setPaywayTranId("PW1234567890123456");
+        payment.setTransectionRef("OLD");
+
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(currentUserService.getCurrentCustomer()).thenReturn(customer);
+        when(currentUserService.isAdmin(customer)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        PaymentRequest request = request("49.98");
+        request.setTransectionRef("NEW");
+
+        assertThatThrownBy(() -> paymentService.update(10L, request))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("PayWay payments cannot be updated");
+
+        assertThat(payment.getTransectionRef()).isEqualTo("OLD");
+        assertThat(payment.getPaywayTranId()).isEqualTo("PW1234567890123456");
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void updateRejectsSettingMethodToPayWay(){
+        Payment payment = pendingPayment("49.98");
+
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(currentUserService.getCurrentCustomer()).thenReturn(customer);
+        when(currentUserService.isAdmin(customer)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        PaymentRequest request = request("49.98");
+        request.setMethod(PaymentMethod.payway);
+
+        assertThatThrownBy(() -> paymentService.update(10L, request))
+            .isInstanceOf(InvalidOrderStateException.class)
+            .hasMessage("PayWay payments can only be created through the PayWay endpoints");
+
+        assertThat(payment.getMethod()).isEqualTo(PaymentMethod.card);
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void updateRejectsWhenUserDoesNotOwnPayment(){
+        Payment payment = pendingPayment("49.98");
+
+        Customer other = new Customer();
+        other.setId(2L);
+        other.setEmail("other@test.local");
+        other.setRole(Role.USER);
+
+        when(paymentRepository.findById(10L)).thenReturn(Optional.of(payment));
+        when(currentUserService.getCurrentCustomer()).thenReturn(other);
+        when(currentUserService.isAdmin(other)).thenReturn(false);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> paymentService.update(10L, request("49.98")))
+            .isInstanceOf(com.example.E_commerce.exception.ResourceNotFoundException.class)
+            .hasMessage("Order not found with id: 1");
+
+        verify(paymentRepository, never()).save(any(Payment.class));
+    }
+
+    @Test
     void updateStatusRecordsSaleWhenFirstPaid(){
         Payment payment = pendingPayment("49.98");
 
@@ -327,6 +536,13 @@ class PaymentServiceTest {
         payment.setMethod(PaymentMethod.card);
         payment.setAmount(new BigDecimal(amount));
         payment.setStatus(PaymentStatus.pending);
+        return payment;
+    }
+
+    private Payment paidPayment(String amount){
+        Payment payment = pendingPayment(amount);
+        payment.setStatus(PaymentStatus.paid);
+        payment.setTransectionRef("REF-10");
         return payment;
     }
 
