@@ -10,6 +10,47 @@ Request/response format: `application/json`
 
 ---
 
+## Rate limiting
+
+Every `/api/**` request passes through a token-bucket limiter before it reaches a controller, so rejected requests never touch business logic. Limits are applied per rule and per caller, using the bucket key `ratelimit:<rule>:<identity>`. The identity is:
+
+- `user:<customerId>` for an authenticated JWT (the `customerId` claim, falling back to the token subject)
+- `ip:<remoteAddr>` for anonymous requests. If `RATE_LIMIT_TRUST_FORWARDED_FOR=true`, the first `X-Forwarded-For` hop is used instead of the socket address. Enable this only behind a proxy you control.
+
+Rules are evaluated in order and the **first match wins**: a login request is charged only to `login`, not to `general`. `OPTIONS` requests and the PayWay callback paths are never limited.
+
+| Rule | Limit | Applies to |
+| --- | --- | --- |
+| `login` | 5 requests / minute | `POST /api/auth/login` |
+| `register` | 3 requests / minute | `POST /api/auth/register` |
+| `payment-create` | 5 requests / minute | `POST /api/payment`, `POST /api/payway/checkout`, `POST /api/payway/qr` (shared bucket) |
+| `general` | 60 requests / minute | Any other `/api/**` request |
+
+A new bucket starts full, so a caller can send up to the limit immediately. Tokens then refill continuously at `limit / 60s` (for example, the general rule restores about one token per second). Because the auth endpoints are public, their limits are keyed by client IP.
+
+Requests over the limit are rejected with `429 Too Many Requests`, a `Retry-After` header (whole seconds), and this body:
+
+```json
+{
+  "status": 429,
+  "error": "Too Many Requests",
+  "message": "You have exceeded the request limit. Please try again later."
+}
+```
+
+The Redis store is used by default so limits are shared across app instances. For local development without Redis, set `RATE_LIMIT_STORE=memory`; each instance then keeps its own counters. If the store is unreachable, the limiter fails open: the request is allowed and a warning is logged.
+
+| Setting | Env var | Default | Notes |
+| --- | --- | --- | --- |
+| `app.rate-limit.enabled` | `RATE_LIMIT_ENABLED` | `true` | Set `false` to bypass the limiter |
+| `app.rate-limit.store` | `RATE_LIMIT_STORE` | `redis` | `redis` (shared) or `memory` (single instance) |
+| `app.rate-limit.trust-forwarded-for` | `RATE_LIMIT_TRUST_FORWARDED_FOR` | `false` | Use `X-Forwarded-For` for the client IP |
+| `app.rate-limit.bucket-ttl` | `RATE_LIMIT_BUCKET_TTL` | `3600s` | Redis bucket expiry; an idle, full bucket is dropped and recreated full |
+
+Rule limits, methods, and paths live in `application.properties` under `app.rate-limit.rules[*]` and require a restart to change.
+
+---
+
 ## Authentication
 
 ### Roles
@@ -72,7 +113,7 @@ Response:
 }
 ```
 
-Errors: `409` with message `Email already exist`.
+Errors: `409` with message `Email already exist`; `429` when the caller exceeds 3 registrations per minute (see [Rate limiting](#rate-limiting)).
 
 ### POST /api/auth/login
 
@@ -95,7 +136,7 @@ Response:
 }
 ```
 
-Error: `401` with message `Invalid email or password`.
+Error: `401` with message `Invalid email or password`; `429` when the caller exceeds 5 login attempts per minute (see [Rate limiting](#rate-limiting)).
 
 ### Authorization matrix
 
@@ -166,6 +207,7 @@ All errors (business, validation, security, and unexpected) use this shape:
 | 400 | Bad request | Missing or invalid request fields; malformed or unreadable JSON; invalid path/query parameter type. `message` lists the offending fields |
 | 405 | Method not allowed | The HTTP method is not supported for the endpoint. The `Allow` header lists the supported methods |
 | 409 | Conflict | A database constraint was violated (for example a unique key or a required value). The response does not expose SQL or constraint details |
+| 429 | Too Many Requests | The caller exceeded a rate limit. The `Retry-After` header gives the number of seconds to wait. See [Rate limiting](#rate-limiting) |
 | 500 | Internal server error | An unexpected server error. The response never includes exception messages or stack traces |
 
 ---
@@ -1736,6 +1778,7 @@ Errors:
 - `404` with message `Order not found with id: 999` (also when a `USER` targets another customer's order)
 - `400` with message `Payment amount must equal the order total: expected 49.98, got 40.00`
 - `400` (Spring default) for missing or invalid fields
+- `429` when the shared payment-create limit (5/minute) is exceeded (see [Rate limiting](#rate-limiting))
 
 ### GET /api/payment
 
@@ -1896,6 +1939,7 @@ Errors:
 - `404` with message `Order not found with id: 999` (also when a `USER` targets another customer's order)
 - `400` with message `Order is not payable in status: paid`
 - `502` with message `PayWay is not configured: set PAYWAY_MERCHANT_ID and PAYWAY_API_KEY`
+- `429` when the shared payment-create limit (5/minute) is exceeded (see [Rate limiting](#rate-limiting))
 
 ### POST /api/payway/qr
 
@@ -1929,6 +1973,7 @@ Errors:
 - `400` with message `Order is not payable in status: paid`
 - `400` with message `PayWay QR amount does not match the payment`
 - `502` with a PayWay error message (not configured or QR generation failed)
+- `429` when the shared payment-create limit (5/minute) is exceeded (see [Rate limiting](#rate-limiting))
 
 Note: the QR service must be enabled on the PayWay merchant profile, and the callback domain must be whitelisted.
 

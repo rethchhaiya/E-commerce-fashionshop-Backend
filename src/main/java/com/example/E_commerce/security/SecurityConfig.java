@@ -25,6 +25,11 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+
+import com.example.E_commerce.ratelimit.RateLimitFilter;
+import com.example.E_commerce.ratelimit.RateLimitProperties;
+import com.example.E_commerce.ratelimit.RateLimitStore;
 
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -33,6 +38,14 @@ import jakarta.servlet.http.HttpServletResponse;
 public class SecurityConfig {
 
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
+
+    private final RateLimitProperties rateLimitProperties;
+    private final RateLimitStore rateLimitStore;
+
+    public SecurityConfig(RateLimitProperties rateLimitProperties, RateLimitStore rateLimitStore) {
+        this.rateLimitProperties = rateLimitProperties;
+        this.rateLimitStore = rateLimitStore;
+    }
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -50,6 +63,9 @@ public class SecurityConfig {
             .exceptionHandling(exceptions -> exceptions
                 .authenticationEntryPoint((request, response, exception) -> writeJson(response, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", "Authentication required"))
                 .accessDeniedHandler((request, response, exception) -> writeJson(response, HttpServletResponse.SC_FORBIDDEN, "Forbidden", "Access denied")));
+
+        RateLimitFilter rateLimitFilter = new RateLimitFilter(rateLimitProperties, rateLimitStore);
+        http.addFilterBefore(rateLimitFilter, AuthorizationFilter.class);
 
         return http.build();
     }

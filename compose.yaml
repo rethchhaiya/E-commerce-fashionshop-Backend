@@ -15,6 +15,16 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   app:
     build: .
     ports:
@@ -37,9 +47,16 @@ services:
       PAYWAY_LIFETIME_MINUTES: ${PAYWAY_LIFETIME_MINUTES:-15}
       PAYWAY_QR_IMAGE_TEMPLATE: ${PAYWAY_QR_IMAGE_TEMPLATE:-template3_color}
       PAYWAY_QR_CALLBACK_URL: ${PAYWAY_QR_CALLBACK_URL:-}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_STORE: ${RATE_LIMIT_STORE:-redis}
+      RATE_LIMIT_TRUST_FORWARDED_FOR: ${RATE_LIMIT_TRUST_FORWARDED_FOR:-false}
       SPRING_DOCKER_COMPOSE_ENABLED: "false"
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
 volumes:

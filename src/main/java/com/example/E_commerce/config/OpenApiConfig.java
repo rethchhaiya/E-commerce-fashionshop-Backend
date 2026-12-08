@@ -21,6 +21,9 @@ public class OpenApiConfig {
                         .title("E-commerce API")
                         .description("REST API for customers, addresses, categories, products, product variants, orders, "
                                 + "order items, carts, cart items, payments, PayWay checkout, and inventory. "
+                                + "Rate limits apply per caller: login 5/min, register 3/min, payment and PayWay "
+                                + "checkout/QR 5/min, and 60/min for other /api endpoints; exceeded limits return 429 "
+                                + "with a Retry-After header. "
                                 + "Call POST /api/auth/login, then use Authorize to send the JWT.")
                         .version("1.0.0"))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH))
