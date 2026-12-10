@@ -145,6 +145,7 @@ Error: `401` with message `Invalid email or password`; `429` when the caller exc
 | POST `/api/auth/register`, `/api/auth/login` | yes | — | — |
 | GET `/api/product*`, `/api/category*`, `/api/product-variants*` | yes | yes | yes |
 | POST/PUT/DELETE product, category | no | no | yes |
+| POST `/api/product/{id}/image` (multipart) | no | no | yes |
 | POST `/api/product-variants` | no | no | yes |
 | PUT/DELETE `/api/product-variants/{id}` | no | yes | yes |
 | GET `/api/reviews`, `/api/reviews/{id}` | yes | yes | yes |
@@ -206,6 +207,7 @@ All errors (business, validation, security, and unexpected) use this shape:
 | 409 | Conflict | Category cannot be deleted because it still has products; insufficient stock for an order, paid payment, or adjustment; cart already converted to an order |
 | 400 | Bad request | Missing or invalid request fields; malformed or unreadable JSON; invalid path/query parameter type. `message` lists the offending fields |
 | 405 | Method not allowed | The HTTP method is not supported for the endpoint. The `Allow` header lists the supported methods |
+| 413 | Payload too large | An uploaded image exceeds the 5 MB limit |
 | 409 | Conflict | A database constraint was violated (for example a unique key or a required value). The response does not expose SQL or constraint details |
 | 429 | Too Many Requests | The caller exceeded a rate limit. The `Retry-After` header gives the number of seconds to wait. See [Rate limiting](#rate-limiting) |
 | 500 | Internal server error | An unexpected server error. The response never includes exception messages or stack traces |
@@ -685,6 +687,7 @@ Errors:
 | categoryId | number | yes | `2` | ID of an existing category |
 | name | string | yes | `"Cotton T-Shirt"` | Max 255 characters, unique inside the category |
 | description | string | no | `"100% cotton, medium, blue"` | Max 2000 characters |
+| imageUrl | string | no | `"https://example.com/images/cotton-tshirt.jpg"` | Max 2048 characters. Optional image URL; normally set by `POST /api/product/{id}/image` |
 | isActive | boolean | no | `true` | Defaults to `true` on create. On update, omit it to keep the current value |
 
 ### Product response fields
@@ -695,6 +698,7 @@ Errors:
 | categoryId | number | `2` | |
 | name | string | `"Cotton T-Shirt"` | |
 | description | string or null | `"100% cotton, medium, blue"` | |
+| imageUrl | string or null | `"https://example.com/images/cotton-tshirt.jpg"` | Optional image URL; `null` when no image is set |
 | isActive | boolean | `true` | |
 | createdAt | string | `"2026-11-17T14:10:00.123456"` | ISO date-time, set by the server |
 
@@ -707,6 +711,7 @@ Create a product. Returns `201 Created`.
   "categoryId": 2,
   "name": "Cotton T-Shirt",
   "description": "100% cotton, medium, blue",
+  "imageUrl": "https://example.com/images/cotton-tshirt.jpg",
   "isActive": true
 }
 ```
@@ -719,6 +724,7 @@ Response:
   "categoryId": 2,
   "name": "Cotton T-Shirt",
   "description": "100% cotton, medium, blue",
+  "imageUrl": "https://example.com/images/cotton-tshirt.jpg",
   "isActive": true,
   "createdAt": "2026-11-17T14:10:00.123456"
 }
@@ -752,6 +758,7 @@ Examples:
     "categoryId": 2,
     "name": "Cotton T-Shirt",
     "description": "100% cotton, medium, blue",
+    "imageUrl": "https://example.com/images/cotton-tshirt.jpg",
     "isActive": true,
     "createdAt": "2026-11-17T14:10:00.123456"
   }
@@ -774,6 +781,7 @@ Example: `GET /api/product/1`
   "categoryId": 2,
   "name": "Cotton T-Shirt",
   "description": "100% cotton, medium, blue",
+  "imageUrl": "https://example.com/images/cotton-tshirt.jpg",
   "isActive": true,
   "createdAt": "2026-11-17T14:10:00.123456"
 }
@@ -792,6 +800,7 @@ Example: `PUT /api/product/1`
   "categoryId": 2,
   "name": "Cotton T-Shirt Slim Fit",
   "description": "100% cotton, large, black",
+  "imageUrl": "https://example.com/images/cotton-tshirt-slim.jpg",
   "isActive": false
 }
 ```
@@ -804,6 +813,7 @@ Response:
   "categoryId": 2,
   "name": "Cotton T-Shirt Slim Fit",
   "description": "100% cotton, large, black",
+  "imageUrl": "https://example.com/images/cotton-tshirt-slim.jpg",
   "isActive": false,
   "createdAt": "2026-11-17T14:10:00.123456"
 }
@@ -823,6 +833,42 @@ Returns `200 OK` with an empty body.
 Example: `DELETE /api/product/1`
 
 Error: `404` with message `Product not found with id: 999`.
+
+Deleting a product also deletes its Cloudinary image when one was uploaded through `POST /api/product/{id}/image`.
+
+### Product images (Cloudinary)
+
+Product images are stored on [Cloudinary](https://cloudinary.com). Configure the integration with these settings (environment variables shown):
+
+| Setting | Env var | Default | Notes |
+| --- | --- | --- | --- |
+| `app.cloudinary.cloud-name` | `CLOUDINARY_CLOUD_NAME` | empty | Cloudinary cloud name |
+| `app.cloudinary.api-key` | `CLOUDINARY_API_KEY` | empty | Cloudinary API key |
+| `app.cloudinary.api-secret` | `CLOUDINARY_API_SECRET` | empty | Cloudinary API secret |
+| `app.cloudinary.folder` | `CLOUDINARY_FOLDER` | `ecommerce/products` | Cloudinary folder for product images |
+
+When the credentials are missing, uploads return `502` with a "Cloudinary is not configured" message.
+
+#### POST /api/product/{id}/image
+
+**ADMIN only.** Upload an image for a product. The request must be `multipart/form-data` with a single `file` part containing an image (for example `image/png` or `image/jpeg`, up to 5 MB). The server uploads the file to Cloudinary, stores the returned secure URL as the product's `imageUrl`, and replaces the previous image (the old Cloudinary asset is deleted after the update commits). Returns `200 OK` with the updated product.
+
+```
+curl -X POST http://localhost:8080/api/product/1/image \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@/path/to/photo.png"
+```
+
+Response: the same `ProductResponse` shape as `GET /api/product/{id}`, with `imageUrl` set to the Cloudinary secure URL.
+
+Errors:
+- `404` with message `Product not found with id: 999`
+- `400` with message `Image file is required` when the `file` part is missing or empty
+- `400` with message `Only image files are allowed` when the part is not an image
+- `413` with message `Image file is too large` when the file exceeds 5 MB
+- `502` when Cloudinary is not configured or the upload fails
+
+The Cloudinary `public_id` is stored internally to delete replaced assets; it is never returned by the API.
 
 ---
 

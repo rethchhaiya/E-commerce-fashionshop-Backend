@@ -8,7 +8,12 @@ import java.util.stream.Collectors;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.multipart.MultipartFile;
 
+import com.example.E_commerce.cloudinary.CloudinaryService;
+import com.example.E_commerce.cloudinary.CloudinaryUploadResult;
 import com.example.E_commerce.dto.requests.ProductRequest;
 import com.example.E_commerce.dto.responses.ProductResponse;
 import com.example.E_commerce.exception.DuplicateProductNameException;
@@ -32,11 +37,14 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final ProductMapper productMapper;
+    private final CloudinaryService cloudinaryService;
 
-    public ProductService(ProductRepository productRepository, CategoryRepository categoryRepository, ProductMapper productMapper){
+    public ProductService(ProductRepository productRepository, CategoryRepository categoryRepository,
+            ProductMapper productMapper, CloudinaryService cloudinaryService){
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
         this.productMapper = productMapper;
+        this.cloudinaryService = cloudinaryService;
     }
 
     @Transactional 
@@ -51,6 +59,7 @@ public class ProductService {
         product.setCategoryId(request.getCategoryId());
         product.setName(request.getName());
         product.setDescription(request.getDescription());
+        product.setImageUrl(request.getImageUrl());
         product.setIsActive(request.getIsActive() == null ? true : request.getIsActive());
         product.setCreatedAt(LocalDateTime.now());
 
@@ -89,6 +98,7 @@ public class ProductService {
         product.setCategoryId(request.getCategoryId());
         product.setName(request.getName());
         product.setDescription(request.getDescription());
+        product.setImageUrl(request.getImageUrl());
         if(request.getIsActive() != null){
             product.setIsActive(request.getIsActive());
         }
@@ -99,8 +109,50 @@ public class ProductService {
     }
 
     @Transactional 
+    public ProductResponse uploadImage(Long id, MultipartFile file){
+        Product product = getEntity(id);
+        CloudinaryUploadResult uploaded = cloudinaryService.upload(file);
+        String oldPublicId = product.getImagePublicId();
+
+        try {
+            product.setImageUrl(uploaded.secureUrl());
+            product.setImagePublicId(uploaded.publicId());
+            Product saved = productRepository.save(product);
+
+            if(oldPublicId != null && !oldPublicId.equals(uploaded.publicId())){
+                runAfterCommit(() -> cloudinaryService.deleteQuietly(oldPublicId));
+            }
+
+            return productMapper.toResponse(saved);
+        } catch(RuntimeException exception){
+            cloudinaryService.deleteQuietly(uploaded.publicId());
+            throw exception;
+        }
+    }
+
+    @Transactional 
     public void delete(Long id){
-        productRepository.delete(getEntity(id));
+        Product product = getEntity(id);
+        String publicId = product.getImagePublicId();
+
+        productRepository.delete(product);
+
+        if(publicId != null){
+            runAfterCommit(() -> cloudinaryService.deleteQuietly(publicId));
+        }
+    }
+
+    private void runAfterCommit(Runnable action){
+        if(TransactionSynchronizationManager.isSynchronizationActive()){
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit(){
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     private Product getEntity(Long id){

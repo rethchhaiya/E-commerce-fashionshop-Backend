@@ -20,5 +20,8 @@ public class ProductRequest {
     @Size(max = 2000)
     private String description;
 
+    @Size(max = 2048)
+    private String imageUrl;
+
     private Boolean isActive;
 }

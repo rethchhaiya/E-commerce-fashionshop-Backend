@@ -3,6 +3,7 @@ package com.example.E_commerce.controllers;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.example.E_commerce.dto.requests.ProductRequest;
 import com.example.E_commerce.dto.responses.ProductResponse;
@@ -56,6 +58,12 @@ public class ProductController {
     @PreAuthorize("hasRole('ADMIN')")
     public ProductResponse update(@PathVariable Long id, @Valid @RequestBody ProductRequest request){
         return productService.update(id, request);
+    }
+
+    @PostMapping(path = "/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('ADMIN')")
+    public ProductResponse uploadImage(@PathVariable Long id, @RequestParam("file") MultipartFile file){
+        return productService.uploadImage(id, file);
     }
 
     @DeleteMapping("/{id}")

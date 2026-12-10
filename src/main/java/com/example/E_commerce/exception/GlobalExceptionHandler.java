@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import jakarta.validation.ConstraintViolationException;
@@ -232,6 +233,22 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         body.put("message", exception.getMessage());
 
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(body);
+    }
+
+    @ExceptionHandler(CloudinaryException.class)
+    public ResponseEntity<Map<String, Object>> handleCloudinary(CloudinaryException exception){
+        Map<String, Object> body = new HashMap<>();
+        body.put("status", 502);
+        body.put("error", "Bad gateway");
+        body.put("message", exception.getMessage());
+
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(body);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException exception,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request){
+        return errorObjectResponse(413, "Payload too large", "Image file is too large");
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

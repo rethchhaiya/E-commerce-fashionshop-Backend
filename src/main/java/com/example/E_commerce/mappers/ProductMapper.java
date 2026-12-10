@@ -14,6 +14,7 @@ public class ProductMapper {
             product.getCategoryId(),
             product.getName(),
             product.getDescription(),
+            product.getImageUrl(),
             product.getIsActive(),
             product.getCreatedAt()
         );
