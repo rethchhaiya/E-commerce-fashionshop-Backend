@@ -56,6 +56,7 @@ services:
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
       RATE_LIMIT_STORE: ${RATE_LIMIT_STORE:-redis}
       RATE_LIMIT_TRUST_FORWARDED_FOR: ${RATE_LIMIT_TRUST_FORWARDED_FOR:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:3000}
       SPRING_DOCKER_COMPOSE_ENABLED: "false"
     depends_on:
       postgres:
@@ -65,3 +66,5 @@ services:
 
 volumes:
   pgdata:
+    external: true
+    name: e-commerce_pgdata
