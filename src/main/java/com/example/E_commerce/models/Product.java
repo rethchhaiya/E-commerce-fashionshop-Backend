@@ -43,7 +43,7 @@ public class Product {
     private Boolean isActive;
 
     @Column(nullable = false, precision = 5, scale = 2, name = "discount_percentage")
-    private BigDecimal discountPercentage;
+    private BigDecimal discountPercentage = BigDecimal.ZERO;
 
     @Column(nullable = false, name = "created_at")
     private LocalDateTime createdAt;
