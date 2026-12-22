@@ -1,5 +1,10 @@
 package com.example.E_commerce.dto.requests;
 
+import java.math.BigDecimal;
+
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -24,4 +29,9 @@ public class ProductRequest {
     private String imageUrl;
 
     private Boolean isActive;
+
+    @DecimalMin(value = "0.00")
+    @DecimalMax(value = "100.00")
+    @Digits(integer = 3, fraction = 2)
+    private BigDecimal discountPercentage;
 }

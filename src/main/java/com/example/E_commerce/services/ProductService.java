@@ -1,5 +1,6 @@
 package com.example.E_commerce.services;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +62,7 @@ public class ProductService {
         product.setDescription(request.getDescription());
         product.setImageUrl(request.getImageUrl());
         product.setIsActive(request.getIsActive() == null ? true : request.getIsActive());
+        product.setDiscountPercentage(request.getDiscountPercentage() == null ? BigDecimal.ZERO : request.getDiscountPercentage());
         product.setCreatedAt(LocalDateTime.now());
 
         Product saved = productRepository.save(product);
@@ -101,6 +103,9 @@ public class ProductService {
         product.setImageUrl(request.getImageUrl());
         if(request.getIsActive() != null){
             product.setIsActive(request.getIsActive());
+        }
+        if(request.getDiscountPercentage() != null){
+            product.setDiscountPercentage(request.getDiscountPercentage());
         }
 
         Product saved = productRepository.save(product);

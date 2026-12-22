@@ -689,6 +689,7 @@ Errors:
 | description | string | no | `"100% cotton, medium, blue"` | Max 2000 characters |
 | imageUrl | string | no | `"https://example.com/images/cotton-tshirt.jpg"` | Max 2048 characters. Optional image URL; normally set by `POST /api/product/{id}/image` |
 | isActive | boolean | no | `true` | Defaults to `true` on create. On update, omit it to keep the current value |
+| discountPercentage | number | no | `10.00` | Percentage off, `0`–`100` with up to 2 decimals. Defaults to `0` on create; omit on update to keep the current value |
 
 ### Product response fields
 
@@ -700,6 +701,7 @@ Errors:
 | description | string or null | `"100% cotton, medium, blue"` | |
 | imageUrl | string or null | `"https://example.com/images/cotton-tshirt.jpg"` | Optional image URL; `null` when no image is set |
 | isActive | boolean | `true` | |
+| discountPercentage | number | `10.00` | Percentage off, `0`–`100` |
 | createdAt | string | `"2026-11-17T14:10:00.123456"` | ISO date-time, set by the server |
 
 ### POST /api/product
@@ -712,7 +714,8 @@ Create a product. Returns `201 Created`.
   "name": "Cotton T-Shirt",
   "description": "100% cotton, medium, blue",
   "imageUrl": "https://example.com/images/cotton-tshirt.jpg",
-  "isActive": true
+  "isActive": true,
+  "discountPercentage": 10.00
 }
 ```
 
@@ -726,6 +729,7 @@ Response:
   "description": "100% cotton, medium, blue",
   "imageUrl": "https://example.com/images/cotton-tshirt.jpg",
   "isActive": true,
+  "discountPercentage": 10.00,
   "createdAt": "2026-11-17T14:10:00.123456"
 }
 ```
@@ -760,6 +764,7 @@ Examples:
     "description": "100% cotton, medium, blue",
     "imageUrl": "https://example.com/images/cotton-tshirt.jpg",
     "isActive": true,
+    "discountPercentage": 10.00,
     "createdAt": "2026-11-17T14:10:00.123456"
   }
 ]
@@ -801,7 +806,8 @@ Example: `PUT /api/product/1`
   "name": "Cotton T-Shirt Slim Fit",
   "description": "100% cotton, large, black",
   "imageUrl": "https://example.com/images/cotton-tshirt-slim.jpg",
-  "isActive": false
+  "isActive": false,
+  "discountPercentage": 15.00
 }
 ```
 
@@ -815,6 +821,7 @@ Response:
   "description": "100% cotton, large, black",
   "imageUrl": "https://example.com/images/cotton-tshirt-slim.jpg",
   "isActive": false,
+  "discountPercentage": 15.00,
   "createdAt": "2026-11-17T14:10:00.123456"
 }
 ```
@@ -824,7 +831,7 @@ Errors:
 - `404` with message `Category not found with id: 999`
 - `409` with message `Product name already exists in this category: Cotton T-Shirt Slim Fit`
 
-Note: `createdAt` never changes. If `isActive` is omitted, the current value is kept.
+Note: `createdAt` never changes. If `isActive` or `discountPercentage` is omitted, the current value is kept.
 
 ### DELETE /api/product/{id}
 

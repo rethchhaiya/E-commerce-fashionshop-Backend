@@ -16,6 +16,7 @@ public class ProductMapper {
             product.getDescription(),
             product.getImageUrl(),
             product.getIsActive(),
+            product.getDiscountPercentage(),
             product.getCreatedAt()
         );
     }

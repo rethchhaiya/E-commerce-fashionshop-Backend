@@ -1,5 +1,6 @@
 package com.example.E_commerce.dto.responses;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 import lombok.AllArgsConstructor;
@@ -16,5 +17,6 @@ public class ProductResponse {
     private String description;
     private String imageUrl;
     private Boolean isActive;
+    private BigDecimal discountPercentage;
     private LocalDateTime createdAt;
 }
