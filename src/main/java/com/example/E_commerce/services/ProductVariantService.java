@@ -61,6 +61,11 @@ public class ProductVariantService {
                                        .map(productVariantMapper::toResponse).collect(Collectors.toList());
     }
 
+    public List<AdminProductVariantResponse> getAllForAdmin(){
+        return productVariantRepository.findAll().stream()
+                                       .map(productVariantMapper::toAdminResponse).collect(Collectors.toList());
+    }
+
     public ProductVariantResponse getById(Long id){
         return productVariantMapper.toResponse(getEntity(id));
     }

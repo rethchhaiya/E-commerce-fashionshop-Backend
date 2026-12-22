@@ -881,7 +881,7 @@ The Cloudinary `public_id` is stored internally to delete replaced assets; it is
 
 ## Product variants
 
-`GET /api/product-variants` and `GET /api/product-variants/{id}` are public. `POST` requires `ADMIN`. `PUT` and `DELETE` currently require only authentication, so any `USER` can call them.
+`GET /api/product-variants` and `GET /api/product-variants/{id}` are public. `GET /api/product-variants/admin` is `ADMIN` only and includes `cost`. `POST` requires `ADMIN`. `PUT` and `DELETE` currently require only authentication, so any `USER` can call them.
 
 ### Product variant fields (used by POST and PUT)
 
@@ -908,7 +908,7 @@ The Cloudinary `public_id` is stored internally to delete replaced assets; it is
 | isActive | boolean | `true` | |
 | createdAt | string | `"2026-11-21T10:15:30.123456"` | ISO date-time, set by the server |
 
-`GET /api/product-variants` and `GET /api/product-variants/{id}` never include `cost`. The admin-only `POST` and `PUT` responses include `cost` in addition to these fields.
+`GET /api/product-variants` and `GET /api/product-variants/{id}` never include `cost`. The admin-only `GET /api/product-variants/admin`, `POST`, and `PUT` responses include `cost` in addition to these fields.
 
 ### POST /api/product-variants
 
@@ -965,6 +965,30 @@ Public. Returns `200 OK` with an array of all variants. Empty array if none exis
   }
 ]
 ```
+
+### GET /api/product-variants/admin
+
+**ADMIN only.** Returns `200 OK` with an array of all variants including `cost`. Empty array if none exist. There are no filtering, sorting, or pagination parameters.
+
+```json
+[
+  {
+    "id": 1,
+    "productId": 1,
+    "sku": "TSHIRT-BLK-M",
+    "variantName": "Black / Medium",
+    "price": 19.99,
+    "cost": 9.50,
+    "stockQuantity": 25,
+    "isActive": true,
+    "createdAt": "2026-11-21T10:15:30.123456"
+  }
+]
+```
+
+Errors:
+- `401` when no valid token is provided
+- `403` when the authenticated user is not an `ADMIN`
 
 ### GET /api/product-variants/{id}
 

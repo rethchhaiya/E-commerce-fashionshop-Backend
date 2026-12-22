@@ -43,6 +43,12 @@ public class ProductVariantController {
         return productVariantService.getAll();
     }
 
+    @GetMapping("/admin")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<AdminProductVariantResponse> getAllForAdmin(){
+        return productVariantService.getAllForAdmin();
+    }
+
     @GetMapping("/{id}")
     public ProductVariantResponse getById(@PathVariable Long id){
         return productVariantService.getById(id);
